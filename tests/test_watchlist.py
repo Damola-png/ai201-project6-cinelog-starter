@@ -1,13 +1,25 @@
+"""
+tests/test_watchlist.py — CineLog
+
+Tests for the watchlist service.
+These mirror the collection tests and validate add, dedupe, and missing-film
+behavior for add_to_watchlist().
+"""
+
 import pytest
 
 from app import create_app, db
-from models import Film, User, WatchlistEntry
+from models import User, Film, WatchlistEntry
 from services.collection_service import FilmNotFoundError
-from services.watchlist_service import add_to_watchlist, AlreadyInWatchlistError
+from services.watchlist_service import (
+    add_to_watchlist,
+    AlreadyInWatchlistError,
+)
 
 
 @pytest.fixture
 def app():
+    """Create an isolated test app with an in-memory database."""
     app = create_app(config={
         "TESTING": True,
         "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
@@ -21,8 +33,9 @@ def app():
 
 @pytest.fixture
 def sample_user(app):
+    """A user to use in tests."""
     with app.app_context():
-        user = User(username="watchlistuser", email="watchlist@example.com")
+        user = User(username="testuser", email="test@example.com")
         db.session.add(user)
         db.session.commit()
         return user.id
@@ -30,14 +43,20 @@ def sample_user(app):
 
 @pytest.fixture
 def sample_film(app):
+    """A film to use in tests."""
     with app.app_context():
-        film = Film(title="Arrival", year=2016, genre="Sci-Fi")
+        film = Film(title="Paddington 2", year=2017, genre="Comedy")
         db.session.add(film)
         db.session.commit()
         return film.id
 
 
+# -- Basic add ---------------------------------------------------------------
+
 def test_add_to_watchlist_creates_entry(app, sample_user, sample_film):
+    """
+    Adding a valid film should create a WatchlistEntry in the database.
+    """
     with app.app_context():
         entry = add_to_watchlist(user_id=sample_user, film_id=sample_film)
 
@@ -51,7 +70,13 @@ def test_add_to_watchlist_creates_entry(app, sample_user, sample_film):
         assert in_db is not None
 
 
+# -- Deduplication -----------------------------------------------------------
+
 def test_add_to_watchlist_duplicate_raises(app, sample_user, sample_film):
+    """
+    Adding the same film twice should raise AlreadyInWatchlistError,
+    not silently create a duplicate entry.
+    """
     with app.app_context():
         add_to_watchlist(user_id=sample_user, film_id=sample_film)
 
@@ -64,7 +89,15 @@ def test_add_to_watchlist_duplicate_raises(app, sample_user, sample_film):
         assert count == 1
 
 
+# -- Nonexistent film --------------------------------------------------------
+
 def test_add_to_watchlist_nonexistent_film_raises(app, sample_user):
+    """
+    Adding a film_id that doesn't exist in the database should raise
+    FilmNotFoundError, not a database integrity error.
+    """
     with app.app_context():
+        fake_film_id = 999999
+
         with pytest.raises(FilmNotFoundError):
-            add_to_watchlist(user_id=sample_user, film_id=999999)
+            add_to_watchlist(user_id=sample_user, film_id=fake_film_id)
